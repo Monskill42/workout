@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head >
+<head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Gym Progress Tracker</title>
@@ -29,7 +29,7 @@
     .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
     .btn{padding:8px 12px;border-radius:10px;border:0;cursor:pointer;background:var(--accent);color:#00221a;font-weight:600;}
     .btn.ghost{background:transparent;color:var(--accent);border:1px solid rgba(110,231,183,0.12);}
-    .sidebar{position:sticky;top:18px;}
+    .sidebar{position:sticky;top:18px;max-height:90vh;overflow-y:auto;}
     .card{background:var(--card);padding:12px;border-radius:12px;margin-bottom:12px;}
     .log-item{padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);margin-bottom:8px;background:linear-gradient(180deg,rgba(255,255,255,0.01),transparent);}
     .danger{background:#ff6b6b;color:#280000;}
@@ -61,6 +61,23 @@
         <select id="chart-workout"></select>
         <canvas id="progressChart" height="200"></canvas>
       </div>
+
+      <div class="card">
+        <h3>Workout History</h3>
+        <label for="day-filter">Filter by Day:</label>
+        <select id="day-filter">
+          <option value="day1">Back & Biceps</option>
+          <option value="day2">Chest & Triceps</option>
+          <option value="day3">Shoulders & Forearms</option>
+        </select>
+        <label for="date-filter" style="display:block;margin-top:6px;">Select Date:</label>
+        <input type="date" id="date-filter" style="width:100%;margin-bottom:8px;">
+        <div style="display:flex;gap:8px;">
+          <button id="download-csv" class="btn">Download CSV</button>
+        </div>
+        <div id="history-list" style="margin-top:10px;"></div>
+      </div>
+
       <div class="card">
         <h3>Logs</h3>
         <div id="logs-list"></div>
@@ -88,7 +105,7 @@
         {name:'Incline bench press',sets:3},
         {name:'Flat bench press',sets:3},
         {name:'Cable fly',sets:3},
-        {name:'Scull crusher',sets:3}, /* changed here */
+        {name:'Scull crusher',sets:3},
         {name:'Rope extension',sets:3},
         {name:'Triceps extension',sets:3}
       ]},
@@ -97,14 +114,14 @@
         {name:'Lateral raises',sets:3},
         {name:'Lateral front raises',sets:3},
         {name:'Double press',sets:3},
-        {name:'Forarms',sets:3}, /* changed here */
+        {name:'Forarms',sets:3},
         {name:'Forearms back',sets:3},
         {name:'Forearms side',sets:3},
         {name:'Pushups',sets:3}
       ]}
     };
 
-    const STORAGE_KEY='gymLogs_v2';
+    const STORAGE_KEY='gymLogs_v3';
     function loadLogs(){return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]')}
     function saveLogs(l){localStorage.setItem(STORAGE_KEY,JSON.stringify(l))}
 
@@ -126,22 +143,23 @@
           row.append(label,weight,reps,rest);sets.appendChild(row);
         }
         const date=document.createElement('input');date.type='date';date.value=new Date().toISOString().slice(0,10);
-        const save=document.createElement('button');save.className='btn';save.textContent='Save Log';save.onclick=()=>saveWorkoutLog(w,card,date.value);
+        const save=document.createElement('button');save.className='btn';save.textContent='Save Log';
+        save.onclick=()=>saveWorkoutLog(key,w,card,date.value);
         const controls=document.createElement('div');controls.className='controls';controls.append(date,save);
         card.append(sets,controls);workoutsArea.appendChild(card);
       });
     }
 
+    // === Timer with pause + loud tone ===
     let timerInterval=null;
     function startRestTimer(btn){
-      let t=150; // 2.5 minutes = 150 seconds
+      let t=150;
       let paused=false;
       btn.disabled=true;
       const pauseBtn=document.createElement('button');
       pauseBtn.className='btn ghost';
       pauseBtn.textContent='Pause';
       btn.after(pauseBtn);
-
       const orig=btn.textContent;
       btn.textContent=formatTime(t);
       clearInterval(timerInterval);
@@ -162,9 +180,7 @@
         pauseBtn.textContent=paused?'Resume':'Pause';
       };
     }
-
     function formatTime(s){return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;}
-
     function playEndTone(){
       try{
         const ctx=new (AudioContext||webkitAudioContext)();
@@ -176,21 +192,21 @@
         g.connect(ctx.destination);
         o.start();
         g.gain.setValueAtTime(0.8,ctx.currentTime);
-        g.gain.linearRampToValueAtTime(0,ctx.currentTime+5); // loud for 5s
+        g.gain.linearRampToValueAtTime(0,ctx.currentTime+5);
         o.stop(ctx.currentTime+5);
       }catch(e){console.log(e);}
     }
 
-    function saveWorkoutLog(w,card,date){
+    // === Logging and history ===
+    function saveWorkoutLog(dayKey,w,card,date){
       const weights=[...card.querySelectorAll('input[type=number]')];
       const reps=[...card.querySelectorAll('select')];
       const sets=weights.map((el,i)=>({set:i+1,weight:+el.value||0,reps:+reps[i].value||0}));
       const volume=sets.reduce((s,x)=>s+x.weight*x.reps,0);
       const logs=loadLogs();
-      logs.push({date,workout:w.name,volume,sets});
+      logs.push({date,day:dayKey,workout:w.name,volume,sets});
       saveLogs(logs);
-      renderLogs();refreshChartOptions();
-      card.animate([{boxShadow:'0 0 0 rgba(110,231,183,0)'},{boxShadow:'0 20px 40px rgba(110,231,183,0.08)'}],{duration:500});
+      renderLogs();refreshChartOptions();renderHistory();
     }
 
     function renderLogs(){
@@ -204,6 +220,46 @@
           <div class='small'>Total Volume: ${l.volume} kg</div>${setsHtml}
         </div>`;
       }).join('');
+    }
+
+    function renderHistory(){
+      const filter=document.getElementById('day-filter').value;
+      const dateFilter=document.getElementById('date-filter').value;
+      const list=document.getElementById('history-list');
+      const logs=loadLogs().filter(l=>l.day===filter && (!dateFilter || l.date===dateFilter));
+      if(!logs.length){list.innerHTML='<div class="small">No history yet for this selection</div>';return;}
+      const grouped={};
+      logs.forEach(l=>{
+        if(!grouped[l.workout]) grouped[l.workout]=[];
+        grouped[l.workout].push(l);
+      });
+      list.innerHTML=Object.entries(grouped).map(([workout,entries])=>{
+        const html=entries.map(e=>{
+          const setsHtml=e.sets.map(s=>`<div class="small">Set ${s.set}: ${s.weight} kg × ${s.reps} reps</div>`).join('');
+          return `<div class='log-item'><span class='small'>${e.date}</span>${setsHtml}</div>`;
+        }).join('');
+        return `<div class='log-item'><strong>${workout}</strong>${html}</div>`;
+      }).join('');
+    }
+
+    function downloadCSV(){
+      const logs=loadLogs();
+      if(!logs.length){alert("No data to export");return;}
+      let csv="Date,Day,Workout,Set,Weight (kg),Reps,Total Volume\n";
+      logs.forEach(l=>{
+        l.sets.forEach(s=>{
+          csv+=`${l.date},${days[l.day].name},${l.workout},${s.set},${s.weight},${s.reps},${l.volume}\n`;
+        });
+      });
+      const blob=new Blob([csv],{type:"text/csv"});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement("a");
+      a.href=url;
+      a.download="Workout_History.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
     }
 
     let chart=null;
@@ -223,10 +279,13 @@
     }
 
     document.querySelectorAll('.day-btn').forEach(b=>b.onclick=()=>{document.querySelectorAll('.day-btn').forEach(x=>x.classList.remove('active'));b.classList.add('active');renderDay(b.dataset.day);});
-    document.getElementById('clear-logs').onclick=()=>{if(confirm('Clear all logs?')){saveLogs([]);renderLogs();refreshChartOptions();}};
+    document.getElementById('clear-logs').onclick=()=>{if(confirm('Clear all logs?')){saveLogs([]);renderLogs();refreshChartOptions();renderHistory();}};
     document.getElementById('chart-workout').onchange=renderChart;
+    document.getElementById('day-filter').onchange=renderHistory;
+    document.getElementById('date-filter').onchange=renderHistory;
+    document.getElementById('download-csv').onclick=downloadCSV;
 
-    renderDay('day1');renderLogs();refreshChartOptions();
+    renderDay('day1');renderLogs();refreshChartOptions();renderHistory();
 
     if('serviceWorker' in navigator){
       navigator.serviceWorker.register('sw.js').catch(console.error);
