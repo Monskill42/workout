@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head>
+<head >
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Gym Progress Tracker</title>
@@ -24,7 +24,7 @@
     #workouts-area{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;}
     .workout-card{background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));border-radius:14px;padding:14px;box-shadow:0 4px 24px rgba(2,6,23,0.6);transition:.18s;}
     .workout-card:hover{transform:translateY(-6px);}
-    .set-row{display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap;}
+    .set-row{display:flex;gap:8px;align-items:center;margin:6px 0;}
     input[type=number],select{padding:6px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit;}
     .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
     .btn{padding:8px 12px;border-radius:10px;border:0;cursor:pointer;background:var(--accent);color:#00221a;font-weight:600;}
@@ -88,7 +88,7 @@
         {name:'Incline bench press',sets:3},
         {name:'Flat bench press',sets:3},
         {name:'Cable fly',sets:3},
-        {name:'Scull crusher',sets:3},  // updated
+        {name:'Scull crusher',sets:3}, /* changed here */
         {name:'Rope extension',sets:3},
         {name:'Triceps extension',sets:3}
       ]},
@@ -97,14 +97,14 @@
         {name:'Lateral raises',sets:3},
         {name:'Lateral front raises',sets:3},
         {name:'Double press',sets:3},
-        {name:'Forarms',sets:3}, // updated
+        {name:'Forarms',sets:3}, /* changed here */
         {name:'Forearms back',sets:3},
         {name:'Forearms side',sets:3},
         {name:'Pushups',sets:3}
       ]}
     };
 
-    const STORAGE_KEY='gymLogs_v1';
+    const STORAGE_KEY='gymLogs_v2';
     function loadLogs(){return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]')}
     function saveLogs(l){localStorage.setItem(STORAGE_KEY,JSON.stringify(l))}
 
@@ -119,8 +119,9 @@
           const row=document.createElement('div');row.className='set-row';
           const label=document.createElement('div');label.className='small';label.textContent='Set '+(i+1);
           const weight=document.createElement('input');weight.type='number';weight.placeholder='kg';
-          const reps=document.createElement('select');for(let r=1;r<=20;r++){const o=document.createElement('option');o.value=r;o.textContent=r;reps.appendChild(o);}
-          const rest=document.createElement('button');rest.className='btn ghost';rest.textContent='Start Rest';
+          const reps=document.createElement('select');
+          for(let r=1;r<=20;r++){const o=document.createElement('option');o.value=r;o.textContent=r;reps.appendChild(o);}
+          const rest=document.createElement('button');rest.className='btn ghost';rest.textContent='Start Rest';rest.dataset.warmup=w.warmup?'1':'0';
           rest.onclick=()=>startRestTimer(rest);
           row.append(label,weight,reps,rest);sets.appendChild(row);
         }
@@ -133,28 +134,26 @@
 
     let timerInterval=null;
     function startRestTimer(btn){
-      let timeLeft=150; // 2 min 30 sec
+      let t=150; // 2.5 minutes = 150 seconds
       let paused=false;
+      btn.disabled=true;
       const pauseBtn=document.createElement('button');
       pauseBtn.className='btn ghost';
       pauseBtn.textContent='Pause';
       btn.after(pauseBtn);
-      btn.disabled=true;
-      const orig=btn.textContent;
-      btn.textContent=formatTime(timeLeft);
 
+      const orig=btn.textContent;
+      btn.textContent=formatTime(t);
       clearInterval(timerInterval);
+
       timerInterval=setInterval(()=>{
-        if(!paused){
-          timeLeft--;
-          btn.textContent=formatTime(timeLeft);
-          if(timeLeft<=0){
-            clearInterval(timerInterval);
-            btn.disabled=false;
-            btn.textContent=orig;
-            pauseBtn.remove();
-            playEndTone(); // Loud 5s tone
-          }
+        if(!paused){t--;btn.textContent=formatTime(t);}
+        if(t<=0){
+          clearInterval(timerInterval);
+          btn.disabled=false;
+          pauseBtn.remove();
+          btn.textContent=orig;
+          playEndTone();
         }
       },1000);
 
@@ -169,27 +168,27 @@
     function playEndTone(){
       try{
         const ctx=new (AudioContext||webkitAudioContext)();
-        const duration=5; // 5 sec loud tone
-        const freq=880;
-        const osc=ctx.createOscillator();
-        const gain=ctx.createGain();
-        osc.frequency.value=freq;
-        osc.type='square'; // more piercing tone
-        gain.gain.setValueAtTime(0.8,ctx.currentTime);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime+duration);
-        setTimeout(()=>ctx.close(),(duration+0.5)*1000);
-      }catch(e){console.error(e);}
+        const o=ctx.createOscillator();
+        const g=ctx.createGain();
+        o.type='square';
+        o.frequency.value=880;
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start();
+        g.gain.setValueAtTime(0.8,ctx.currentTime);
+        g.gain.linearRampToValueAtTime(0,ctx.currentTime+5); // loud for 5s
+        o.stop(ctx.currentTime+5);
+      }catch(e){console.log(e);}
     }
 
     function saveWorkoutLog(w,card,date){
       const weights=[...card.querySelectorAll('input[type=number]')];
       const reps=[...card.querySelectorAll('select')];
-      const sets=weights.map((el,i)=>({weight:+el.value||0,reps:+reps[i].value||0}));
+      const sets=weights.map((el,i)=>({set:i+1,weight:+el.value||0,reps:+reps[i].value||0}));
       const volume=sets.reduce((s,x)=>s+x.weight*x.reps,0);
-      const logs=loadLogs();logs.push({date,workout:w.name,volume});saveLogs(logs);
+      const logs=loadLogs();
+      logs.push({date,workout:w.name,volume,sets});
+      saveLogs(logs);
       renderLogs();refreshChartOptions();
       card.animate([{boxShadow:'0 0 0 rgba(110,231,183,0)'},{boxShadow:'0 20px 40px rgba(110,231,183,0.08)'}],{duration:500});
     }
@@ -197,7 +196,14 @@
     function renderLogs(){
       const list=document.getElementById('logs-list');
       const logs=loadLogs().slice().reverse();
-      list.innerHTML=logs.length?logs.map(l=>`<div class='log-item'><strong>${l.workout}</strong> — <span class='small'>${l.date}</span><div class='small'>Volume: ${l.volume} kg</div></div>`).join(''):'<div class="small">No logs yet</div>';
+      if(!logs.length){list.innerHTML='<div class="small">No logs yet</div>';return;}
+      list.innerHTML=logs.map(l=>{
+        const setsHtml=l.sets.map(s=>`<div class="small">Set ${s.set}: ${s.weight} kg × ${s.reps} reps</div>`).join('');
+        return `<div class='log-item'>
+          <strong>${l.workout}</strong> — <span class='small'>${l.date}</span>
+          <div class='small'>Total Volume: ${l.volume} kg</div>${setsHtml}
+        </div>`;
+      }).join('');
     }
 
     let chart=null;
